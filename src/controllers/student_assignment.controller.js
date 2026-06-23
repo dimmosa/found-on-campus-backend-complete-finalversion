@@ -6,6 +6,15 @@ const OpenAI = require('openai');
 const { extractTextFromFile } = require('../utils/textExtractor');
 const { Readable } = require('stream');
 
+// Initialize Groq client
+const openai = new OpenAI({
+  apiKey: process.env.OPENAI_API_KEY,
+  baseURL: process.env.GROQ_API_URL || "https://api.groq.com/openai/v1",
+});
+
+const GROQ_MODEL = "llama-3.1-8b-instant";
+const VISION_MODEL = "llama-3.2-11b-vision-preview";
+
 /** Convert "HH:MM" to total minutes since midnight for easy comparison. */
 const timeToMinutes = (t) => {
   const [h, m] = t.split(':').map(Number);
