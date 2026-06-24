@@ -21,6 +21,18 @@ const timeToMinutes = (t) => {
   return h * 60 + m;
 };
 
+/** Convert potential Date object or string to YYYY-MM-DD */
+const formatDate = (dateVal) => {
+  if (!dateVal) return '';
+  if (dateVal instanceof Date) {
+    const year = dateVal.getFullYear();
+    const month = String(dateVal.getMonth() + 1).padStart(2, '0');
+    const day = String(dateVal.getDate()).padStart(2, '0');
+    return `${year}-${month}-${day}`;
+  }
+  return String(dateVal).split('T')[0];
+};
+
 /**
  * Returns true if the candidate slot overlaps ANY existing schedule item on the same date.
  * Overlap condition: slotStart < existingEnd AND slotEnd > existingStart
@@ -30,7 +42,7 @@ const hasConflict = (slot, existingSchedule) => {
   const slotEnd = timeToMinutes(slot.endTime);
   return existingSchedule.some((s) => {
     if (!s.date || !s.start_time || !s.end_time) return false;
-    const existingDate = String(s.date).split('T')[0];
+    const existingDate = formatDate(s.date);
     if (existingDate !== slot.date) return false;
     const existStart = timeToMinutes(s.start_time);
     const existEnd = timeToMinutes(s.end_time);
@@ -106,7 +118,7 @@ ${preferenceInstruction}`
       // Build a human-readable list of occupied time blocks for the prompt
       const busyBlocks = existingSchedule
         .filter(s => s.date && s.start_time && s.end_time)
-        .map(s => `${String(s.date).split('T')[0]} ${s.start_time}-${s.end_time}`)
+        .map(s => `${formatDate(s.date)} ${s.start_time}-${s.end_time}`)
         .join(', ');
 
       const prompt = `
@@ -162,15 +174,29 @@ ${preferenceInstruction}`
       const analysis = JSON.parse(completion.choices[0].message.content);
 
       // ── Server-side conflict guard ──────────────────────────────────────────
-      // Strip any AI-suggested slot that overlaps an existing schedule item.
+      // Strip any AI-suggested slot that overlaps an existing schedule item 
+      // OR another already accepted AI-suggested slot.
       // This is deterministic and cannot be hallucinated away by the model.
-      const safeSlots = (analysis.suggestedSlots || []).filter((slot) => {
-        if (hasConflict(slot, existingSchedule)) {
-          console.warn(`[Conflict Removed] ${slot.date} ${slot.startTime}-${slot.endTime} overlaps existing schedule.`);
-          return false;
+      const safeSlots = [];
+      const currentSchedule = [...existingSchedule];
+
+      for (const slot of (analysis.suggestedSlots || [])) {
+        if (!slot.date || !slot.startTime || !slot.endTime) {
+          console.warn(`[Invalid Slot Removed] Missing date/time in AI slot: ${JSON.stringify(slot)}`);
+          continue;
         }
-        return true;
-      });
+        if (hasConflict(slot, currentSchedule)) {
+          console.warn(`[Conflict Removed] ${slot.date} ${slot.startTime}-${slot.endTime} overlaps existing schedule.`);
+          continue;
+        }
+        
+        safeSlots.push(slot);
+        currentSchedule.push({
+          date: slot.date,
+          start_time: slot.startTime,
+          end_time: slot.endTime
+        });
+      }
 
       res.json({
         ...analysis,
